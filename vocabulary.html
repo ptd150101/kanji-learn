@@ -1528,20 +1528,26 @@ function restoreActiveSession() {
     return false;
   }
 
-  // Version 1 stored the former 20-question default. Preserve progress and
-  // append the other words from the selected lessons when restoring it.
-  if (session.version === 1 && session.contentMode === "vocab" &&
-      session.lastSettings?.countSetting === "20" && !session.lastSettings.explicitPool) {
+  // Expand restored 20-question sessions while retaining the current progress.
+  if (session.quiz.length === 20 && session.lastSettings?.countSetting === "20" &&
+      !session.lastSettings.explicitPool) {
     const settings = session.lastSettings;
+    const level = settings.level || session.selectedLevel;
     const selected = new Set(settings.lessons || []);
-    const source = vocabDatasetForLevel(settings.level || session.selectedLevel).filter(item =>
-      selected.has((settings.level || session.selectedLevel) === "N3" ? item.section : item.lesson));
+    const isMimi = session.contentMode === "vocab" && level === "N3";
+    const selectedSections = isMimi && settings.lessonSelectionVersion !== 2
+      ? new Set(MIMI_SECTIONS.filter(section => selected.has(section.unit)).map(section => section.id))
+      : selected;
+    const source = (session.contentMode === "vocab" ? vocabDatasetForLevel(level) : VOCAB)
+      .filter(item => item.level === level &&
+        (isMimi ? selectedSections.has(item.section) : selected.has(item.lesson)));
     const key = item => item.id || `${item.level}:${item.lesson}:${item.word}:${item.reading}`;
     const included = new Set(session.quiz.map(key));
     const remaining = source.filter(item => !included.has(key(item)));
-    if (settings.order === "random") remaining.splice(0, remaining.length, ...shuffle(remaining));
-    session.quiz.push(...remaining);
-    settings.countSetting = "all";
+    if (remaining.length) {
+      session.quiz.push(...(settings.order === "random" ? shuffle(remaining) : remaining));
+      settings.countSetting = "all";
+    }
   }
   syncSetupFromSession(session);
   quiz = session.quiz;

@@ -772,7 +772,7 @@ let lastSettings = null;
 let voices = [];
 
 const ACTIVE_SESSION_KEY = "kanjiLearnActiveSessionV1";
-const ACTIVE_SESSION_VERSION = 1;
+const ACTIVE_SESSION_VERSION = 2;
 const SAVED_WORDS_KEY = "kanjiLearnSavedWordsV1";
 
 const $ = (id) => document.getElementById(id);
@@ -1517,7 +1517,7 @@ function restoreActiveSession() {
     return false;
   }
 
-  if (!session || session.version !== ACTIVE_SESSION_VERSION || !Array.isArray(session.quiz) || !session.quiz.length) {
+  if (!session || ![1, ACTIVE_SESSION_VERSION].includes(session.version) || !Array.isArray(session.quiz) || !session.quiz.length) {
     if (session) clearActiveSession();
     return false;
   }
@@ -1528,6 +1528,21 @@ function restoreActiveSession() {
     return false;
   }
 
+  // Version 1 stored the former 20-question default. Preserve progress and
+  // append the other words from the selected lessons when restoring it.
+  if (session.version === 1 && session.contentMode === "vocab" &&
+      session.lastSettings?.countSetting === "20" && !session.lastSettings.explicitPool) {
+    const settings = session.lastSettings;
+    const selected = new Set(settings.lessons || []);
+    const source = vocabDatasetForLevel(settings.level || session.selectedLevel).filter(item =>
+      selected.has((settings.level || session.selectedLevel) === "N3" ? item.section : item.lesson));
+    const key = item => item.id || `${item.level}:${item.lesson}:${item.word}:${item.reading}`;
+    const included = new Set(session.quiz.map(key));
+    const remaining = source.filter(item => !included.has(key(item)));
+    if (settings.order === "random") remaining.splice(0, remaining.length, ...shuffle(remaining));
+    session.quiz.push(...remaining);
+    settings.countSetting = "all";
+  }
   syncSetupFromSession(session);
   quiz = session.quiz;
   index = resumeIndex;
@@ -1612,6 +1627,7 @@ function startQuiz(forced = null) {
 function showSetup() {
   speechSynthesis?.cancel?.();
   clearActiveSession();
+  if (contentMode === "vocab") $("countSelect").value = "all";
   quizPanel.classList.remove("show");
   setupPanel.style.display = "grid";
   updateSavedWordsUI();
